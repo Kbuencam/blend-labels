@@ -39,6 +39,9 @@ input:disabled,select:disabled{background:#f1eee9;color:#8a857d}
 #msg.ok{color:var(--ok);font-weight:600}
 summary{cursor:pointer;font-weight:600;font-size:15px;padding:6px 0;color:var(--mut)}
 .note{background:#fff7e6;border-color:#f0dcae;font-size:15px;padding:14px 18px}
+.dnote{font-size:13px;margin-top:6px;color:var(--mut);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dnote.warn{color:#b4561b;font-weight:600}
+.dnote button{font-family:inherit;border:1.5px solid var(--line);background:#faf8f5;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;cursor:pointer}
 .hide{display:none}
 .sec{margin-top:20px;padding-top:18px;border-top:1.5px dashed var(--line)}
 .sec>label:first-child{margin-bottom:10px}
@@ -64,7 +67,7 @@ summary{cursor:pointer;font-weight:600;font-size:15px;padding:6px 0;color:var(--
   <div id="presetBox" class="hide">
     <div class="sec"><label>Item</label><div class="chips" id="items"></div></div>
     <div class="sec" id="datebox"><label>Dates</label><div class="row" style="margin-top:0">
-      <div><label>Date made</label><input id="date" type="date"></div>
+      <div><label>Date made</label><input id="date" type="date"><div class="dnote" id="dnote"></div></div>
       <div><label id="udl">Use by in (days)</label><input id="ud" type="number" min="0" inputmode="numeric" placeholder="set days"></div>
     </div></div>
     <div id="albox" class="sec"><label>Contains (allergens)</label><div class="chips" id="als"></div></div>
@@ -77,7 +80,7 @@ summary{cursor:pointer;font-weight:600;font-size:15px;padding:6px 0;color:var(--
     <input id="txt" value="USE FIRST" maxlength="40" autocapitalize="characters">
     <div class="chips" id="chips" style="margin-top:10px"></div></div>
     <div class="sec"><div class="row" style="margin-top:0">
-      <div><label>Date</label><input id="date2" type="date"></div>
+      <div><label>Date</label><input id="date2" type="date"><div class="dnote" id="dnote2"></div></div>
       <div><label>Date prefix (optional)</label><input id="pre" placeholder="Made, Exp…"></div>
     </div>
     <div class="f"><label>Add days (use-by)</label><input id="add" type="number" value="0" min="0" inputmode="numeric"></div>
@@ -171,13 +174,30 @@ const cat=()=>CATS.find(c=>c.id===mode);
 
 /* ---------- Init values ---------- */
 const today=new Date();today.setMinutes(today.getMinutes()-today.getTimezoneOffset());
-$("date").value=$("date2").value=today.toISOString().slice(0,10);
+function todayStr(){const t=new Date();t.setMinutes(t.getMinutes()-t.getTimezoneOffset());return t.toISOString().slice(0,10)}
+$("date").value=$("date2").value=todayStr();
+let dateTouched=false;                       // true once someone picks a date other than today
+function dateNote(){
+  const past=$("date").value!==todayStr();
+  ["dnote","dnote2"].forEach(id=>{
+    const n=$(id);n.className="dnote"+(past?" warn":"");n.innerHTML="";
+    if(past){n.append("Not today's date. ");const b=document.createElement("button");b.textContent="Set to today";
+      b.onclick=()=>{setToday();render()};n.appendChild(b)}
+    else n.textContent="Today (updates automatically)";
+  });
+}
+function setToday(){dateTouched=false;$("date").value=$("date2").value=todayStr();dateNote()}
+// if nobody changed the date, keep it on today even if the page stays open past midnight
+function refreshToday(){if(!dateTouched&&$("date").value!==todayStr()){setToday();render()}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshToday()});
+window.addEventListener("focus",refreshToday);
+setInterval(refreshToday,60000);
 const PERSIST=["pstyle","byn","txt","pre","add","qty","size","cw","ch","ip","nx","ny"];
 PERSIST.forEach(i=>{const v=store.get("lp2_"+i);if(v!==null&&v!=="")$(i).value=v});
 if(!$("size").value)$("size").value="0.9,0.9";
 // keep the two date boxes in sync
-$("date").addEventListener("input",()=>{$("date2").value=$("date").value});
-$("date2").addEventListener("input",()=>{$("date").value=$("date2").value});
+$("date").addEventListener("input",()=>{$("date2").value=$("date").value;dateTouched=$("date").value!==todayStr();dateNote()});
+$("date2").addEventListener("input",()=>{$("date").value=$("date2").value;dateTouched=$("date").value!==todayStr();dateNote()});
 
 /* ---------- Helpers ---------- */
 function dims(){
@@ -377,7 +397,7 @@ function render(){
   }
   PERSIST.forEach(i=>store.set("lp2_"+i,$(i).value));
   store.set("lp2_mode",mode);store.set("lp2_item",item);
-  panels();
+  panels();dateNote();
 }
 function panels(){
   // tabs
@@ -432,6 +452,7 @@ applyLock();
 /* ---------- Printing ---------- */
 function say(t,ok){const m=$("msg");m.textContent=t;m.className=ok?"ok":""}
 function canPrint(){
+  refreshToday();
   const c=content();
   if(mode!=="custom"){
     if(!item){say("Pick an item first.");return false}
